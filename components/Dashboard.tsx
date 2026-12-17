@@ -1,7 +1,8 @@
 'use client'
 
 import { FormEvent, useEffect, useRef, useState } from 'react'
-import { ArrowUpRight, Check, Copy, Download, Feather, Plus, Search, Trash2 } from 'lucide-react'
+import { ArrowUpRight, CalendarDays, Check, Copy, Download, Feather, Plus, Search, Trash2 } from 'lucide-react'
+import { createCalendar, validDate } from '@/lib/calendar'
 import styles from './Dashboard.module.css'
 
 const CHANNELS = ['LinkedIn', 'Instagram', 'X', 'Newsletter', 'Blog'] as const
@@ -24,7 +25,7 @@ function readPosts(): Post[] {
   const posts = JSON.parse(localStorage.getItem(KEY) ?? '[]')
   if (!Array.isArray(posts) || !posts.every(p => p && typeof p.id === 'string' &&
     typeof p.headline === 'string' && typeof p.body === 'string' && CHANNELS.includes(p.channel) &&
-    STAGES.includes(p.stage) && /^\d{4}-\d\d-\d\d$/.test(p.date) && Number.isFinite(Date.parse(p.date)))) {
+    STAGES.includes(p.stage) && validDate(p.date))) {
     throw new Error('Invalid posts')
   }
   return posts
@@ -114,14 +115,28 @@ export default function Dashboard() {
     [p.headline, p.channel, p.body, p.date].some(s => s.toLowerCase().includes(query.trim().toLowerCase())))
     .sort((a,b) => a.date.localeCompare(b.date) || a.headline.localeCompare(b.headline))
 
-  function download() {
-    const text = visible.map(p => [p.date + '  /  ' + p.channel + '  /  ' + p.stage, p.headline, '', p.body].join('\n')).join('\n\n--------------------\n\n')
-    const file = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
+  function download(text: string, type: string, extension: string) {
+    const file = URL.createObjectURL(new Blob([text], { type }))
     const anchor = document.createElement('a')
     anchor.href = file
-    anchor.download = 'content-plan-' + localDay() + '.txt'
+    anchor.download = 'content-plan-' + localDay() + extension
     anchor.click()
     window.setTimeout(() => URL.revokeObjectURL(file), 5000)
+  }
+
+  function exportPlan() {
+    const text = visible.map(p => [p.date + '  /  ' + p.channel + '  /  ' + p.stage, p.headline, '', p.body].join('\n')).join('\n\n--------------------\n\n')
+    download(text, 'text/plain;charset=utf-8', '.txt')
+    setNotice('Text plan exported for ' + visible.length + ' visible posts.')
+  }
+
+  function exportCalendar() {
+    try {
+      download(createCalendar(visible), 'text/calendar;charset=utf-8', '.ics')
+      setNotice('Calendar exported for ' + visible.length + ' visible posts. Import the file into your calendar. Captions are not included.')
+    } catch {
+      setNotice('Could not create a calendar file. You can still export your text plan.')
+    }
   }
 
   async function copy(value: Post) {
@@ -136,7 +151,10 @@ export default function Dashboard() {
   return <div className={styles.desk}>
     <header>
       <strong><Feather size={24}/> MarketMate</strong>
-      <button onClick={download} disabled={!visible.length}><Download size={16}/> Export visible ({visible.length})</button>
+      <div className={styles.exports} role="group" aria-label="Export visible posts">
+        <button onClick={exportPlan} disabled={!visible.length}><Download size={16}/> Export visible ({visible.length})</button>
+        <button onClick={exportCalendar} disabled={!visible.length}><CalendarDays size={16}/> Calendar (.ics)</button>
+      </div>
     </header>
     <div className={styles.intro}>
       <div><h1>Content desk<span>.</span></h1>

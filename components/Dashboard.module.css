@@ -66,3 +66,5 @@
   .desk li > button:last-child { grid-area: 1/2; }
   .desk [data-stage] { grid-area: 3/1; }
 }
+
+.exports { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }

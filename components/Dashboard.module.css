@@ -68,3 +68,11 @@
 }
 
 .exports { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+
+.compose { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.kicker { font: 700 .7rem/1.4 ui-monospace, monospace; letter-spacing: .12em; margin-bottom: .3rem; }
+.sprint { display: grid; gap: .6rem; }
+.sprint article { padding: .75rem; border: 1px solid #dcdfe7; border-radius: .75rem; background: #f6f7fa; }
+.sprint h3 { display: flex; flex-wrap: wrap; gap: .35rem .75rem; justify-content: space-between; font-weight: 700; font-size: .88rem; }
+.sprint p { margin-top: .35rem; font-size: .81rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 540px) { .compose { width: 100%; } .desk .compose button { flex: 1 1 9rem; width: auto; } }

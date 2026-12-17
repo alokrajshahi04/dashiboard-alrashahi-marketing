@@ -1,14 +1,14 @@
 'use client'
 
 import { FormEvent, useEffect, useRef, useState } from 'react'
-import { ArrowUpRight, CalendarDays, Check, Copy, Download, Feather, Plus, Search, Trash2 } from 'lucide-react'
+import { ArrowUpRight, CalendarDays, Layers3, Check, Copy, Download, Feather, Plus, Search, Trash2 } from 'lucide-react'
 import { createCalendar, validDate } from '@/lib/calendar'
+import { CHANNELS, type Channel, type SprintItem } from '@/lib/sprint'
+import CampaignBuilder from './CampaignBuilder'
 import styles from './Dashboard.module.css'
 
-const CHANNELS = ['LinkedIn', 'Instagram', 'X', 'Newsletter', 'Blog'] as const
 const STAGES = ['Draft', 'Ready', 'Published'] as const
 const KEY = 'marketmate:posts:v1'
-type Channel = typeof CHANNELS[number]
 type Stage = typeof STAGES[number]
 type Post = { id: string; headline: string; body: string; channel: Channel; stage: Stage; date: string }
 
@@ -45,6 +45,8 @@ export default function Dashboard() {
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const editor = useRef<HTMLDialogElement>(null)
+  const campaign = useRef<HTMLDialogElement>(null)
+  const [campaignMode, setCampaignMode] = useState<'sample' | 'blank' | null>(null)
   const snapshot = useRef('')
 
   useEffect(() => {
@@ -81,6 +83,25 @@ export default function Dashboard() {
     setNotice('')
     setPost(value)
     editor.current?.showModal()
+  }
+
+  function openSprint(sample: boolean) {
+    setError('')
+    setCampaignMode(sample ? 'sample' : 'blank')
+    campaign.current?.showModal()
+  }
+
+  function addSprint(items: SprintItem[]) {
+    const added = items.map((item): Post => ({
+      id: crypto.randomUUID(), headline: item.title, body: item.body,
+      channel: item.channel, date: item.date, stage: item.stage,
+    }))
+    if (!persist([...posts, ...added])) return false
+    setFilter('Draft')
+    setQuery('')
+    setNotice('Three drafts added. Review the caption and link on each before posting.')
+    campaign.current?.close()
+    return true
   }
 
   function save(event: FormEvent<HTMLFormElement>) {
@@ -159,7 +180,10 @@ export default function Dashboard() {
     <div className={styles.intro}>
       <div><h1>Content desk<span>.</span></h1>
         <p>Plan the next post. Copy the caption when you’re ready.</p></div>
-      <button className={styles.new} onClick={() => edit(blank())} disabled={!ready}><Plus size={18}/> New post</button>
+      <div className={styles.compose}>
+        <button onClick={()=>openSprint(false)} disabled={!ready}><Layers3 size={18}/> Launch sprint</button>
+        <button className={styles.new} onClick={() => edit(blank())} disabled={!ready}><Plus size={18}/> New post</button>
+      </div>
     </div>
     <div className={styles.tools}>
       <div role="group" aria-label="Filter posts">
@@ -174,8 +198,8 @@ export default function Dashboard() {
     {ready && !visible.length && <section className={styles.empty}>
       <h2>{posts.length ? 'No matching posts' : 'Start with one idea.'}</h2>
       {posts.length ? <button onClick={() => { setQuery(''); setFilter('All') }}>Clear filters</button> :
-        <><p>What changed for your customers this week?</p>
-          <button onClick={() => edit({...blank(), headline: 'This week’s update', body: 'What changed:\n\nWhy it matters:\n\nHow to try it:'})}>Use an update template <ArrowUpRight size={16}/></button></>}
+        <><p>Try a fictional launch with three editable posts. It will not add anything until you choose to save.</p>
+          <button onClick={()=>openSprint(true)}>Try a sample launch <ArrowUpRight size={16}/></button></>}
     </section>}
     <ul>
       {visible.map(p => <li key={p.id}>
@@ -186,6 +210,9 @@ export default function Dashboard() {
       </li>)}
     </ul>
     <footer>Private to this browser, not synced or encrypted. Export your plan before clearing site data. Dates and statuses are for planning only. Nothing is posted automatically.</footer>
+    <dialog ref={campaign} aria-labelledby="campaign-title" onClose={() => { setCampaignMode(null); setError('') }}>
+      {campaignMode && <CampaignBuilder today={localDay()} sample={campaignMode === 'sample'} onInsert={addSprint} onClose={()=>campaign.current?.close()} />}
+    </dialog>
     <dialog ref={editor} aria-labelledby="editor-title" onClose={() => { setPost(null); setError('') }}>
       {post && <form onSubmit={save}>
         <h2 id="editor-title">{post.id ? 'Edit post' : 'New post'}</h2>

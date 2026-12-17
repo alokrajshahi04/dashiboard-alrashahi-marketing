@@ -1,51 +1,191 @@
-"use client"
+'use client'
 
-import { useState } from 'react'
-import Sidebar from './Sidebar'
-import Header from './Header'
-import HomeContent from './HomeContent'
-import ContentPlanner from './ContentPlanner'
-import ContentCreator from './ContentCreator'
-import SEOAssistant from './SEOAssistant'
-import Insights from './Insights'
-import Support from './Support'
-import Settings from './Settings'
+import { FormEvent, useEffect, useRef, useState } from 'react'
+import { ArrowUpRight, Check, Copy, Download, Feather, Plus, Search, Trash2 } from 'lucide-react'
+import styles from './Dashboard.module.css'
+
+const CHANNELS = ['LinkedIn', 'Instagram', 'X', 'Newsletter', 'Blog'] as const
+const STAGES = ['Draft', 'Ready', 'Published'] as const
+const KEY = 'marketmate:posts:v1'
+type Channel = typeof CHANNELS[number]
+type Stage = typeof STAGES[number]
+type Post = { id: string; headline: string; body: string; channel: Channel; stage: Stage; date: string }
+
+function localDay() {
+  const now = new Date()
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+}
+
+function blank(): Post {
+  return { id: '', headline: '', body: '', channel: 'LinkedIn', stage: 'Draft', date: localDay() }
+}
+
+function readPosts(): Post[] {
+  const posts = JSON.parse(localStorage.getItem(KEY) ?? '[]')
+  if (!Array.isArray(posts) || !posts.every(p => p && typeof p.id === 'string' &&
+    typeof p.headline === 'string' && typeof p.body === 'string' && CHANNELS.includes(p.channel) &&
+    STAGES.includes(p.stage) && /^\d{4}-\d\d-\d\d$/.test(p.date) && Number.isFinite(Date.parse(p.date)))) {
+    throw new Error('Invalid posts')
+  }
+  return posts
+}
+
+function formatDate(value: string) {
+  return new Date(value + 'T12:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
+}
 
 export default function Dashboard() {
-  const [activeSection, setActiveSection] = useState('home')
+  const [posts, setPosts] = useState<Post[]>([])
+  const [ready, setReady] = useState(false)
+  const [post, setPost] = useState<Post | null>(null)
+  const [trash, setTrash] = useState<Post | null>(null)
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<Stage | 'All'>('All')
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+  const editor = useRef<HTMLDialogElement>(null)
+  const snapshot = useRef('')
 
-  const renderContent = () => {
-    switch (activeSection) {
-      case 'home':
-        return <HomeContent />
-      case 'content-planner':
-        return <ContentPlanner />
-      case 'content-creator':
-        return <ContentCreator />
-      case 'seo-assistant':
-        return <SEOAssistant />
-      case 'insights':
-        return <Insights />
-      case 'support':
-        return <Support />
-      case 'settings':
-        return <Settings />
-      default:
-        return <HomeContent />
+  useEffect(() => {
+    try {
+      const saved = readPosts()
+      snapshot.current = JSON.stringify(saved)
+      setPosts(saved)
+      setReady(true)
+    } catch {
+      setError('This browser could not read the planner. Saved data has not been overwritten. Check site storage and reload.')
+    }
+  }, [])
+
+  function persist(next: Post[]) {
+    try {
+      if (JSON.stringify(readPosts()) !== snapshot.current) {
+        setError('Another tab changed this planner. Copy any unsaved text, then reload before editing.')
+        return false
+      }
+      const data = JSON.stringify(next)
+      localStorage.setItem(KEY, data)
+      snapshot.current = data
+      setPosts(next)
+      setError('')
+      return true
+    } catch {
+      setError('Could not save in this browser. Copy your text first, then check free space and site storage.')
+      return false
     }
   }
 
-  return (
-    <div className="flex h-screen bg-background">
-      <Sidebar activeSection={activeSection} setActiveSection={setActiveSection} />
-      <div className="flex flex-col flex-1 overflow-hidden">
-        <Header />
-        <main className="flex-1 overflow-x-hidden overflow-y-auto bg-background">
-          <div className="container mx-auto px-6 py-8">
-            {renderContent()}
-          </div>
-        </main>
-      </div>
+  function edit(value: Post) {
+    setError('')
+    setNotice('')
+    setPost(value)
+    editor.current?.showModal()
+  }
+
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!post || !post.headline.trim() || !post.body.trim()) return
+    const saved = { ...post, headline: post.headline.trim(), body: post.body.trim(),
+      id: post.id || crypto.randomUUID() }
+    if (persist([...posts.filter(p => p.id !== saved.id), saved])) {
+      setFilter('All')
+      setQuery('')
+      setNotice('Saved on this device.')
+      editor.current?.close()
+    }
+  }
+
+  function remove(value: Post) {
+    if (persist(posts.filter(p => p.id !== value.id))) {
+      setTrash(value)
+      setNotice('Post removed.')
+      editor.current?.close()
+    }
+  }
+
+  function undo() {
+    if (trash && persist([...posts, trash])) {
+      setTrash(null)
+      setNotice('Post restored.')
+    }
+  }
+
+  const visible = posts.filter(p => (filter === 'All' || p.stage === filter) &&
+    [p.headline, p.channel, p.body, p.date].some(s => s.toLowerCase().includes(query.trim().toLowerCase())))
+    .sort((a,b) => a.date.localeCompare(b.date) || a.headline.localeCompare(b.headline))
+
+  function download() {
+    const text = visible.map(p => [p.date + '  /  ' + p.channel + '  /  ' + p.stage, p.headline, '', p.body].join('\n')).join('\n\n--------------------\n\n')
+    const file = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
+    const anchor = document.createElement('a')
+    anchor.href = file
+    anchor.download = 'content-plan-' + localDay() + '.txt'
+    anchor.click()
+    window.setTimeout(() => URL.revokeObjectURL(file), 5000)
+  }
+
+  async function copy(value: Post) {
+    try {
+      await navigator.clipboard.writeText(value.body)
+      setNotice('Caption copied.')
+    } catch {
+      setNotice('Could not copy automatically. Open the post and select its text to copy.')
+    }
+  }
+
+  return <div className={styles.desk}>
+    <header>
+      <strong><Feather size={24}/> MarketMate</strong>
+      <button onClick={download} disabled={!visible.length}><Download size={16}/> Export visible ({visible.length})</button>
+    </header>
+    <div className={styles.intro}>
+      <div><h1>Content desk<span>.</span></h1>
+        <p>Plan the next post. Copy the caption when you’re ready.</p></div>
+      <button className={styles.new} onClick={() => edit(blank())} disabled={!ready}><Plus size={18}/> New post</button>
     </div>
-  )
+    <div className={styles.tools}>
+      <div role="group" aria-label="Filter posts">
+        {(['All', ...STAGES] as const).map(stage => <button key={stage} aria-pressed={stage === filter} onClick={() => setFilter(stage)}>
+          {stage} <span>{stage === 'All' ? posts.length : posts.filter(p => p.stage === stage).length}</span>
+        </button>)}
+      </div>
+      <label><Search size={16}/><input type="search" placeholder="Find a post or channel" aria-label="Search plan" value={query} onChange={e => setQuery(e.target.value)}/></label>
+    </div>
+    <div role="status">{notice} {trash && <button onClick={undo}>Undo last removal</button>}</div>
+    {error && !post && <p role="alert">{error}</p>}
+    {ready && !visible.length && <section className={styles.empty}>
+      <h2>{posts.length ? 'No matching posts' : 'Start with one idea.'}</h2>
+      {posts.length ? <button onClick={() => { setQuery(''); setFilter('All') }}>Clear filters</button> :
+        <><p>What changed for your customers this week?</p>
+          <button onClick={() => edit({...blank(), headline: 'This week’s update', body: 'What changed:\n\nWhy it matters:\n\nHow to try it:'})}>Use an update template <ArrowUpRight size={16}/></button></>}
+    </section>}
+    <ul>
+      {visible.map(p => <li key={p.id}>
+        <time dateTime={p.date}>{formatDate(p.date)}<small>{p.channel}</small></time>
+        <button className={styles.edit} onClick={() => edit(p)}><strong>{p.headline}</strong><small>{p.body}</small></button>
+        <span data-stage={p.stage}>{p.stage}</span>
+        <button aria-label={'Copy caption: ' + p.headline} onClick={() => copy(p)}><Copy size={15}/> Copy</button>
+      </li>)}
+    </ul>
+    <footer>Private to this browser, not synced or encrypted. Export your plan before clearing site data. Dates and statuses are for planning only. Nothing is posted automatically.</footer>
+    <dialog ref={editor} aria-labelledby="editor-title" onClose={() => { setPost(null); setError('') }}>
+      {post && <form onSubmit={save}>
+        <h2 id="editor-title">{post.id ? 'Edit post' : 'New post'}</h2>
+        <label>Working title<input autoFocus required maxLength={120} value={post.headline} onChange={e => setPost({...post, headline:e.target.value})}/></label>
+        <div className={styles.grid}>
+          <label>Channel<select value={post.channel} onChange={e => setPost({...post, channel:e.target.value as Channel})}>{CHANNELS.map(c => <option key={c}>{c}</option>)}</select></label>
+          <label>Stage<select value={post.stage} onChange={e => setPost({...post, stage:e.target.value as Stage})}>{STAGES.map(s => <option key={s}>{s}</option>)}</select></label>
+        </div>
+        <label>Target date<input type="date" required min="2000-01-01" max="9999-12-31" value={post.date} onChange={e => setPost({...post, date:e.target.value})}/></label>
+        <label>Caption<textarea rows={5} required maxLength={15000} value={post.body} onChange={e => setPost({...post, body:e.target.value})}/></label>
+        <small>{Array.from(post.body).length} characters · Planning only, no automatic publishing.</small>
+        {error && <p role="alert">{error}</p>}
+        <div className={styles.actions}>
+          {post.id && <button type="button" aria-label="Remove post" onClick={() => remove(post)}><Trash2 size={18}/></button>}
+          <button type="button" onClick={() => editor.current?.close()}>Cancel</button>
+          <button className={styles.new} disabled={!post.headline.trim() || !post.body.trim()}><Check size={16}/> Save post</button>
+        </div>
+      </form>}
+    </dialog>
+  </div>
 }

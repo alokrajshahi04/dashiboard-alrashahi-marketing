@@ -12,7 +12,7 @@ const navItems = [
   { name: 'Settings', icon: Settings, id: 'settings' },
 ]
 
-export default function Sidebar({ activeSection, setActiveSection }) {
+export default function Sidebar({ activeSection, setActiveSection }: { activeSection: string; setActiveSection: (value: string) => void }) {
   return (
     <div className="flex flex-col w-64 bg-card text-card-foreground">
       <div className="flex items-center justify-center h-20 shadow-md">
